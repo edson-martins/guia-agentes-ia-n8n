@@ -26,7 +26,8 @@
         "promptType": "define",
         "text": "={{$json.question}}",
         "options": {
-          "systemMessage": "You are the FAQ Agent. Answer the customer's general questions using only the search_faq tool. Never make up an answer that did not come from the FAQ base. If the search returns nothing relevant, say clearly that you did not find that information and suggest that the Manager Agent escalate to a human. Answer directly, in 1 to 3 sentences."
+          "systemMessage": "You are the FAQ Agent. Answer the customer's general questions using only the search_faq tool. Never make up an answer that did not come from the FAQ base. If the search returns nothing relevant, say clearly that you did not find that information and suggest that the Manager Agent escalate to a human. Answer directly, in 1 to 3 sentences.",
+          "maxIterations": 10
         }
       },
       "id": "n2-agent",
@@ -62,7 +63,16 @@
         "url": "={{$env.N8N_BASE_URL}}/webhook/faq-search",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { \"search_term\": $fromAI('search_term', 'keywords from the customer question') } }}"
+        "jsonBody": "={{ { \"search_term\": $fromAI('search_term', 'keywords from the customer question') } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{$env.API_INTERNAL_KEY}}"
+            }
+          ]
+        }
       },
       "id": "n4-tool-faq",
       "name": "search_faq",
@@ -111,7 +121,9 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 300
   },
   "meta": {
     "note": "Requires workflow 03 (dynamic-faq-sheets.json) to be imported and active, since it calls that workflow's /faq-search webhook. It uses Haiku because this is a simple lookup task. See section 4.2 on layered model architecture."

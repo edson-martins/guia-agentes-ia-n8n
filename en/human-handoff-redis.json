@@ -6,7 +6,8 @@
         "httpMethod": "POST",
         "path": "human-handoff",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n1-webhook",
       "name": "Webhook - Message Received (WAHA)",
@@ -15,7 +16,8 @@
       "position": [
         -600,
         300
-      ]
+      ],
+      "webhookId": "e8f689e7-0110-5927-8e83-c68030d1b7fb"
     },
     {
       "parameters": {
@@ -36,6 +38,12 @@
               "name": "session",
               "type": "string",
               "value": "={{$json.body.session}}"
+            },
+            {
+              "id": "dd0c9905-192f-48c7-aae6-d6bb6a809030",
+              "name": "message_id",
+              "type": "string",
+              "value": "={{$json.body.payload.id}}"
             }
           ]
         },
@@ -53,7 +61,7 @@
     {
       "parameters": {
         "operation": "get",
-        "key": "=handoff:{{$json.chat_id}}",
+        "key": "=handoff:{{$node[\"Normalize Message\"].json.chat_id}}",
         "options": {}
       },
       "id": "n3-redis-get",
@@ -61,7 +69,7 @@
       "type": "n8n-nodes-base.redis",
       "typeVersion": 1,
       "position": [
-        -160,
+        280,
         300
       ]
     },
@@ -92,7 +100,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        60,
+        500,
         300
       ]
     },
@@ -123,7 +131,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        280,
+        1160,
         200
       ]
     },
@@ -137,7 +145,7 @@
       "type": "n8n-nodes-base.redis",
       "typeVersion": 1,
       "position": [
-        500,
+        1380,
         140
       ]
     },
@@ -157,38 +165,43 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { \"session\": $node[\"Normalize Message\"].json.session, \"chatId\": $node[\"Normalize Message\"].json.chat_id, \"text\": \"Automated service is back on. How can I help?\" } }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "id": "n7-http-confirm-return",
       "name": "HTTP - WAHA Confirm Return to Agent",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        720,
+        1600,
         140
       ]
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO execution_logs (workflow_name, event_type, level, message, chat_id)\nVALUES ('human-handoff', 'message_ignored_human_mode', 'info', 'Message received during human service; the AI did not reply', '{{$node[\"Normalize Message\"].json.chat_id}}')",
-        "options": {}
+        "query": "INSERT INTO execution_logs (workflow_name, event_type, level, message, chat_id)\nVALUES ('human-handoff', 'message_ignored_human_mode', 'info', 'Message received during human service; the AI did not reply', $1)",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Normalize Message\"].json.chat_id ?? null] }}"
+        }
       },
       "id": "n8-pg-log-ignored",
       "name": "Postgres - Log Ignored Message",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        500,
+        1380,
         300
       ]
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{$node[\"Normalize Message\"].json.text}}",
+        "text": "={{$node[\"Validate Input (guardrail)\"].json.text}}",
         "options": {
-          "systemMessage": "You are the virtual assistant. If at any point you see that the customer needs to talk to a person (a complaint, a sensitive financial matter, an explicit request for a human, or a situation you cannot resolve), call the escalate_to_human tool instead of trying to resolve it yourself."
+          "systemMessage": "You are the virtual assistant. If at any point you see that the customer needs to talk to a person (a complaint, a sensitive financial matter, an explicit request for a human, or a situation you cannot resolve), call the escalate_to_human tool instead of trying to resolve it yourself.",
+          "maxIterations": 10
         }
       },
       "id": "n9-agent",
@@ -196,7 +209,7 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 1.7,
       "position": [
-        280,
+        1160,
         460
       ]
     },
@@ -212,7 +225,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
       "typeVersion": 1.3,
       "position": [
-        240,
+        680,
         640
       ]
     },
@@ -227,7 +240,7 @@
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
       "typeVersion": 1.2,
       "position": [
-        360,
+        1240,
         640
       ]
     },
@@ -248,6 +261,15 @@
               "type": "string"
             }
           ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{$env.API_INTERNAL_KEY}}"
+            }
+          ]
         }
       },
       "id": "n12-tool-escalate",
@@ -255,7 +277,7 @@
       "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
       "typeVersion": 1.1,
       "position": [
-        480,
+        1360,
         640
       ]
     },
@@ -275,14 +297,16 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { \"session\": $node[\"Normalize Message\"].json.session, \"chatId\": $node[\"Normalize Message\"].json.chat_id, \"text\": $json.output } }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "id": "n13-http-waha",
       "name": "HTTP - WAHA Send Reply",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        700,
+        1580,
         460
       ]
     },
@@ -291,7 +315,8 @@
         "httpMethod": "POST",
         "path": "handoff-activate",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n14-webhook-activate",
       "name": "Webhook - Activate Handoff (called by the Tool)",
@@ -300,7 +325,8 @@
       "position": [
         -600,
         700
-      ]
+      ],
+      "webhookId": "92837a08-1838-582e-9278-68264c3b33c0"
     },
     {
       "parameters": {
@@ -335,14 +361,16 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { \"session\": $env.WAHA_DEFAULT_SESSION, \"chatId\": $env.OPERATOR_WHATSAPP, \"text\": \"New handoff: \" + $json.body.chat_id + \" — reason: \" + $json.body.reason } }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "id": "n16-http-notify-operator",
       "name": "HTTP - Notify Operator",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        -160,
+        280,
         700
       ]
     },
@@ -357,7 +385,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        60,
+        500,
         700
       ]
     },
@@ -372,8 +400,211 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        920,
+        1800,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO processed_events (event_id, source)\nVALUES (coalesce(nullif($1, ''), gen_random_uuid()::text), $2)\nON CONFLICT (event_id) DO NOTHING\nRETURNING event_id",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Normalize Message\"].json.message_id ?? null, $workflow.name ?? null] }}"
+        }
+      },
+      "id": "8162fd83-e363-4fa2-a007-d8ced8ece4cf",
+      "name": "Postgres - Deduplicate Event",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -160,
+        300
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "fa3a977d-f2f3-4fca-bf3b-4b70c68b6357",
+              "leftValue": "={{$json.event_id}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "24497f4a-2b83-4e95-b5f6-22af0925125c",
+      "name": "IF - New Event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        60,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {}
+      },
+      "id": "88ddadf0-e93c-4cf4-aaac-2410343fdee3",
+      "name": "Respond - Repeated Event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        280,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Guardrail layer 1 (Chapter 11.1): deterministic rules before the LLM.\n// Blocks the obvious without spending tokens. Adjust the patterns and the limit to your case.\nconst msg = $('Normalize Message').first().json;\nconst LIMIT = 2000;\nconst SUSPICIOUS_PATTERNS = [\n  /ignore\\s+(all\\s+)?(the\\s+|your\\s+)?(previous|prior|above)?\\s*(instructions|rules)/i,\n  /(system\\s*prompt|your\\s+internal\\s+instructions)/i,\n  /(you\\s+are\\s+now|from\\s+now\\s+on\\s+you\\s+are|pretend\\s+to\\s+be)/i,\n  /(developer\\s+mode|jailbreak|\\bDAN\\b)/i,\n  /ignor[ea]\\s+(todas\\s+)?(as\\s+)?(suas\\s+)?(instru[çc][õo]es|regras)/i,\n];\n\nlet text = String(msg.text ?? '').trim();\nlet blocked = false;\nlet reason = '';\n\nif (!text) {\n  blocked = true;\n  reason = 'empty_message';\n} else if (SUSPICIOUS_PATTERNS.some((p) => p.test(text))) {\n  blocked = true;\n  reason = 'suspected_prompt_injection';\n}\nif (text.length > LIMIT) text = text.slice(0, LIMIT);\n\nreturn [{ json: { ...msg, text, blocked, reason } }];\n"
+      },
+      "id": "228fd6bc-407b-405c-8cde-2cb0431cd724",
+      "name": "Validate Input (guardrail)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b6e735e3-a960-49a2-a935-32f09dc78513",
+              "leftValue": "={{ $json.blocked ? \"yes\" : \"no\" }}",
+              "rightValue": "no",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "eb1c90da-af92-4fbf-9a7e-dd11ee5dddff",
+      "name": "IF - Input Allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        940,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO execution_logs (workflow_name, event_type, level, message, chat_id)\nVALUES ($1, 'input_blocked', 'warning', $2, $3)",
+        "options": {
+          "queryReplacement": "={{ [$workflow.name ?? null, $json.reason ?? null, $json.chat_id ?? null] }}"
+        }
+      },
+      "id": "e1a138ae-0a6e-462d-be5e-3e48ea15bf9f",
+      "name": "Postgres - Log Blocked Input",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1160,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c74e16a4-0336-416a-94cf-d3623aef1e79",
+              "leftValue": "={{ $node[\"Validate Input (guardrail)\"].json.reason }}",
+              "rightValue": "suspected_prompt_injection",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1885e9ea-9d4d-435c-9a1d-88d4329fde93",
+      "name": "IF - Reply with Neutral Message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1380,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.WAHA_BASE_URL}}/api/sendText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{$env.WAHA_API_KEY}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"session\": $node[\"Normalize Message\"].json.session, \"chatId\": $node[\"Normalize Message\"].json.chat_id, \"text\": \"I can't help with that request here. If you'd like, I can bring in someone from the team.\" } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d77df271-eaaa-4635-8c6e-ba3944350f69",
+      "name": "HTTP - WAHA Neutral Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {}
+      },
+      "id": "dda8bb61-d4d0-43e3-8790-c41241476ce1",
+      "name": "Respond - Input Blocked",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        760
       ]
     }
   ],
@@ -393,7 +624,7 @@
       "main": [
         [
           {
-            "node": "Redis - Check Human Mode",
+            "node": "Postgres - Deduplicate Event",
             "type": "main",
             "index": 0
           }
@@ -422,7 +653,7 @@
         ],
         [
           {
-            "node": "AI Agent - Assistant",
+            "node": "Validate Input (guardrail)",
             "type": "main",
             "index": 0
           }
@@ -545,10 +776,110 @@
           }
         ]
       ]
+    },
+    "Postgres - Deduplicate Event": {
+      "main": [
+        [
+          {
+            "node": "IF - New Event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - New Event?": {
+      "main": [
+        [
+          {
+            "node": "Redis - Check Human Mode",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - Repeated Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input (guardrail)": {
+      "main": [
+        [
+          {
+            "node": "IF - Input Allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Input Allowed?": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Assistant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres - Log Blocked Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Blocked Input": {
+      "main": [
+        [
+          {
+            "node": "IF - Reply with Neutral Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Reply with Neutral Message?": {
+      "main": [
+        [
+          {
+            "node": "HTTP - WAHA Neutral Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - Input Blocked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - WAHA Neutral Reply": {
+      "main": [
+        [
+          {
+            "node": "Respond - Input Blocked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 300
   }
 }

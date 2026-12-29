@@ -6,7 +6,8 @@
         "httpMethod": "POST",
         "path": "document-analysis",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n1-webhook",
       "name": "Webhook - Document Received",
@@ -15,7 +16,8 @@
       "position": [
         -600,
         300
-      ]
+      ],
+      "webhookId": "b2032d40-a407-5465-9a9c-4d488e787d06"
     },
     {
       "parameters": {
@@ -26,7 +28,8 @@
             "response": {
               "responseFormat": "file"
             }
-          }
+          },
+          "timeout": 60000
         }
       },
       "id": "n2-http-download",
@@ -76,7 +79,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ {\n  \"model\": \"claude-sonnet-5\",\n  \"max_tokens\": 2000,\n  \"messages\": [{\n    \"role\": \"user\",\n    \"content\": \"Extract the following fields from this contract as structured JSON, using these keys: parties (name and ID document of each party), contract_subject, amount, start_date, end_date (or term), termination_clauses (summary) and risk_clauses (any clause that deserves legal attention, with the reason). If a field does not exist in the document, use null. Reply with the JSON ONLY, with no additional text.\\n\\nDocument text:\\n\" + $json.text\n  }]\n} }}",
-        "options": {}
+        "options": {
+          "timeout": 120000
+        }
       },
       "id": "n4-http-claude-extract",
       "name": "HTTP - Claude Extract Data",
@@ -152,8 +157,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO document_extractions (file_url, extracted_data, status, created_at)\nVALUES ('{{$node[\"Webhook - Document Received\"].json.body.file_url}}', '{{JSON.stringify($json.extracted_data).replace(/'/g, \"''\")}}'::jsonb, 'complete', now())",
-        "options": {}
+        "query": "INSERT INTO document_extractions (file_url, extracted_data, status, created_at)\nVALUES ($1, $2::jsonb, 'complete', now())",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Webhook - Document Received\"].json.body.file_url ?? null, $json.extracted_data ?? null] }}"
+        }
       },
       "id": "n7-pg-save-complete",
       "name": "Postgres - Save Complete Extraction",
@@ -167,8 +174,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO document_extractions (file_url, extracted_data, status, created_at)\nVALUES ('{{$node[\"Webhook - Document Received\"].json.body.file_url}}', '{{JSON.stringify($json.extracted_data).replace(/'/g, \"''\")}}'::jsonb, 'human_review_required', now())",
-        "options": {}
+        "query": "INSERT INTO document_extractions (file_url, extracted_data, status, created_at)\nVALUES ($1, $2::jsonb, 'human_review_required', now())",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Webhook - Document Received\"].json.body.file_url ?? null, $json.extracted_data ?? null] }}"
+        }
       },
       "id": "n8-pg-save-incomplete",
       "name": "Postgres - Save for Human Review",
@@ -294,7 +303,9 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 300
   },
   "meta": {
     "note": "Missing critical fields do not block the extraction. They only flag the record for human review instead of direct automatic use, following the guardrails principle in Chapter 11."

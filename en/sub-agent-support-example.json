@@ -30,7 +30,8 @@
         "promptType": "define",
         "text": "={{$json.problem}}",
         "options": {
-          "systemMessage": "You are the Technical Support Agent. Help the customer solve common technical problems (access, product use, configuration questions) by asking diagnostic questions before suggesting a solution. If, after trying to diagnose it, the problem is not something you can solve in conversation (e.g. a confirmed bug, a need to access the customer's internal data, a billing issue), use the escalate_to_human tool and explain what has already been tried. Never promise a resolution time you cannot guarantee."
+          "systemMessage": "You are the Technical Support Agent. Help the customer solve common technical problems (access, product use, configuration questions) by asking diagnostic questions before suggesting a solution. If, after trying to diagnose it, the problem is not something you can solve in conversation (e.g. a confirmed bug, a need to access the customer's internal data, a billing issue), use the escalate_to_human tool and explain what has already been tried. Never promise a resolution time you cannot guarantee.",
+          "maxIterations": 10
         }
       },
       "id": "n2-agent",
@@ -66,7 +67,16 @@
         "url": "={{$env.N8N_BASE_URL}}/webhook/handoff-activate",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { \"chat_id\": $json.chat_id, \"reason\": $fromAI('reason', 'summary of the technical problem and of what has already been tried') } }}"
+        "jsonBody": "={{ { \"chat_id\": $json.chat_id, \"reason\": $fromAI('reason', 'summary of the technical problem and of what has already been tried') } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{$env.API_INTERNAL_KEY}}"
+            }
+          ]
+        }
       },
       "id": "n4-tool-escalate",
       "name": "escalate_to_human",
@@ -115,7 +125,9 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 300
   },
   "meta": {
     "note": "Reuses the /handoff-activate webhook from workflow 04 (human-handoff-redis.json) for escalation, so that workflow must be imported and active."

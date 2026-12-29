@@ -30,8 +30,8 @@ docker run -d --name postgres-study \
 ## 2. Run study-schema.sql
 
 Connect to the `ai_agents_guide_study` database and run the whole
-`study-schema.sql` file. It creates 8 tables (`business`, `faq`,
-`execution_logs`, `conversation_messages`, `conversation_evals`,
+`study-schema.sql` file. It creates 9 tables (`business`, `faq`,
+`execution_logs`, `processed_events`, `conversation_messages`, `conversation_evals`,
 `appointments`, `document_extractions`, `leads`) and inserts a sample
 business, an FAQ, an appointment and a test conversation.
 
@@ -56,6 +56,12 @@ In n8n: **Credentials → New → Postgres**. Point it to the
 credential you will select in every Postgres node of the imported
 workflows.
 
+### 3b. Webhook credential
+
+Every webhook requires the `X-Api-Key` header. In n8n: **Credentials → New → Header Auth**, with **Name** `X-Api-Key` and **Value** equal to the value you will give the `API_INTERNAL_KEY` variable in step 4. Select this credential in the **Authentication → Header Auth** field of every Webhook node after importing. A call without the header, or with a different value, gets a 403 and never runs the workflow.
+
+In a real project, use one key per caller (WAHA, internal tools, third-party systems), so you can rotate one without touching the others.
+
 ## 4. Set the environment variables
 
 Define these variables in your n8n instance's environment (the `.env` file or `docker-compose.yml`) and restart n8n. The workflows read the values with `$env`. Do not use **Settings → Variables**: the variables created there are read with `$vars`, and the workflows cannot see them.
@@ -70,7 +76,7 @@ Define these variables in your n8n instance's environment (the `.env` file or `d
 | `OPERATOR_WHATSAPP` | your number, in the format `5511999999999@c.us` | 04, 06, 07 |
 | `ANTHROPIC_API_KEY` | (your Anthropic API key) | 07, 10 |
 | `API_BASE_URL` | your n8n base URL + `/webhook` (e.g. `https://your-n8n.com/webhook`) | 01, 02, scheduling sub-agent |
-| `API_INTERNAL_KEY` | any secret string of your choice | 01, 02, scheduling sub-agent |
+| `API_INTERNAL_KEY` | any secret string of your choice; the same value as the Header Auth credential from step 3b | tools that call n8n's own webhooks (01, 02, 04 and the scheduling, FAQ and support sub-agents) |
 | `N8N_BASE_URL` | your n8n base URL + `/webhook` (the same value as `API_BASE_URL` in the study environment) | 04, multi-agent |
 | `N8N_API_BASE_URL` / `N8N_API_KEY` | n8n's own API (Settings → API) | 06 |
 | `FAQ_SHEET_ID` | the ID of one of your Google Sheets spreadsheets | 03 (optional, see the note below) |
@@ -93,15 +99,39 @@ credential used in every `Anthropic Chat Model` node.
 
 The order matters because some workflows call other workflows' webhooks.
 
-1. **`study-environment-api.json`**: import it and **activate** it (in n8n 2.x, activating is the **Publish** button). Without it, workflows 01 and 02 and the scheduling sub-agent have nothing to call.
-2. **`dynamic-faq-sheets.json`** (03): import and activate it, even before setting up Google Sheets (the webhook lookup already works with the sample data inserted directly into the database).
-3. **`human-handoff-redis.json`** (04): it also needs a Redis credential (see step 7).
-4. **`freebusy-cache.json`** (09): it needs a Google Calendar OAuth2 credential (optional if you only want to test the other flows).
-5. The 4 sub-agents (`sub-agent-triage-example.json`, `sub-agent-faq-example.json`, `sub-agent-scheduling-example.json`, `sub-agent-support-example.json`): import all of them. **They do not need to be activated**, because they are called as sub-workflows and have no webhook of their own.
-6. **`multi-agent-manager.json`** (05): after importing the 4 sub-agents above, copy the ID of each one (it appears in the workflow's URL in n8n) and paste it into the `workflowId` fields of the corresponding `Tool` nodes in this workflow.
-7. The others (`smb-customer-service-base.json`, `lead-qualification.json`, `error-handler-backoff.json`, `evaluation-pipeline.json`, `appointment-reminder.json`, `document-analysis.json`): import them in whatever order you prefer.
+1. **`error-handler-backoff.json`** (06): import it and, on n8n 2.x, **publish** it. The other workflows point to it in **Settings → Error Workflow**. If you import through the UI, n8n creates a new ID and you need to pick it again in each workflow (see "How to import" in the README).
+2. **`study-environment-api.json`**: import it and **activate** it (in n8n 2.x, activating is the **Publish** button). Without it, workflows 01 and 02 and the scheduling sub-agent have nothing to call.
+3. **`dynamic-faq-sheets.json`** (03): import and activate it, even before setting up Google Sheets (the webhook lookup already works with the sample data inserted directly into the database).
+4. **`human-handoff-redis.json`** (04): it also needs a Redis credential (see step 7b).
+5. **`freebusy-cache.json`** (09): it needs a Google Calendar OAuth2 credential (optional if you only want to test the other flows).
+6. The 4 sub-agents (`sub-agent-triage-example.json`, `sub-agent-faq-example.json`, `sub-agent-scheduling-example.json`, `sub-agent-support-example.json`): import all of them. **They do not need to be activated**, because they are called as sub-workflows and have no webhook of their own.
+7. **`multi-agent-manager.json`** (05): after importing the 4 sub-agents above, copy the ID of each one (it appears in the workflow's URL in n8n) and paste it into the `workflowId` fields of the corresponding `Tool` nodes in this workflow.
+8. The others (`smb-customer-service-base.json`, `lead-qualification.json`, `evaluation-pipeline.json`, `appointment-reminder.json`, `document-analysis.json`): import them in whatever order you prefer.
 
-## 7. Redis credential (only needed for workflows 04 and 09)
+## 7. Set up the webhook in WAHA
+
+The WhatsApp flows only accept calls that carry the `X-Api-Key` header. Configure the WAHA session webhook with the same value as the credential from step 3b, in `customHeaders`:
+
+```json
+{
+  "name": "default",
+  "config": {
+    "webhooks": [
+      {
+        "url": "https://your-n8n.com/webhook/smb-customer-service",
+        "events": ["message"],
+        "customHeaders": [
+          { "name": "X-Api-Key", "value": "the-same-value-as-API_INTERNAL_KEY" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Replace `smb-customer-service` with the path of the flow you are testing (`lead-qualification`, `human-handoff`, `multi-agent-manager`).
+
+## 7b. Redis credential (only needed for workflows 04 and 09)
 
 If you do not have Redis running:
 ```bash
@@ -113,12 +143,19 @@ In n8n: **Credentials → New → Redis**, host `localhost`, port `6379`.
 
 Do not try to run all 14 at once. Suggested test order:
 
-1. **`study-environment-api.json`**: manually run a call to
-   `GET {{API_BASE_URL}}/business-info/1`. It should return the data for
-   "Sample Clinic".
+1. **`study-environment-api.json`**: call
+   `GET {{API_BASE_URL}}/business-info?business_id=1` with the `X-Api-Key` header. It should return the data for
+   "Sample Clinic". Without the header, the answer is 403.
+   ```bash
+   curl -H "X-Api-Key: $API_INTERNAL_KEY" "$API_BASE_URL/business-info?business_id=1"
+   ```
 2. **`dynamic-faq-sheets.json`**: run `POST {{API_BASE_URL}}/faq-search`
-   with `{"search_term": "hours"}`. It should return the FAQ entry about
+   with `{"search_term": "hours"}` and the same header. It should return the FAQ entry about
    opening hours.
+   ```bash
+   curl -X POST -H "X-Api-Key: $API_INTERNAL_KEY" -H "Content-Type: application/json" \
+     -d '{"search_term": "hours"}' "$API_BASE_URL/faq-search"
+   ```
 3. **`evaluation-pipeline.json`**: run it manually (Execute Workflow in
    n8n). There is already a sample conversation in the database to
    evaluate, so you do not need real WhatsApp.

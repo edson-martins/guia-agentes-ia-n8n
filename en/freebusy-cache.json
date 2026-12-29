@@ -6,7 +6,8 @@
         "httpMethod": "POST",
         "path": "freebusy-check",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n1-webhook",
       "name": "Webhook - Check Availability (used as Tool)",
@@ -15,7 +16,8 @@
       "position": [
         -400,
         300
-      ]
+      ],
+      "webhookId": "58c97c15-3f10-5193-94fb-ccd7c735b1fd"
     },
     {
       "parameters": {
@@ -72,7 +74,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { \"timeMin\": $json.body.date + \"T00:00:00-03:00\", \"timeMax\": $json.body.date + \"T23:59:59-03:00\", \"items\": [{ \"id\": $json.body.calendar_id }] } }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "id": "n4-http-freebusy",
       "name": "HTTP - Google Calendar FreeBusy",
@@ -197,7 +201,9 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 300
   },
   "meta": {
     "note": "A 5-minute TTL balances freshness against savings on Google Calendar API calls. Adjust it to the volume of simultaneous lookups your agent makes."

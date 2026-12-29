@@ -48,8 +48,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO faq (business_id, question, answer, category, updated_at)\nVALUES ({{$env.DEFAULT_BUSINESS_ID}}, '{{$json.question}}', '{{$json.answer}}', '{{$json.category}}', now())\nON CONFLICT (business_id, question) DO UPDATE\nSET answer = EXCLUDED.answer, category = EXCLUDED.category, updated_at = now()",
-        "options": {}
+        "query": "INSERT INTO faq (business_id, question, answer, category, updated_at)\nVALUES ($1, $2, $3, $4, now())\nON CONFLICT (business_id, question) DO UPDATE\nSET answer = EXCLUDED.answer, category = EXCLUDED.category, updated_at = now()",
+        "options": {
+          "queryReplacement": "={{ [$env.DEFAULT_BUSINESS_ID ?? null, $json.question ?? null, $json.answer ?? null, $json.category ?? null] }}"
+        }
       },
       "id": "n3-pg-upsert",
       "name": "Postgres - Upsert FAQ",
@@ -65,7 +67,8 @@
         "httpMethod": "POST",
         "path": "faq-search",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n4-webhook",
       "name": "Webhook - Search FAQ (used as Tool)",
@@ -74,13 +77,16 @@
       "position": [
         -400,
         420
-      ]
+      ],
+      "webhookId": "8014abf5-16e7-561d-91e0-d2a3b8ccb73a"
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT question, answer, category\nFROM faq\nWHERE business_id = {{$env.DEFAULT_BUSINESS_ID}}\n  AND (question ILIKE '%' || '{{$json.body.search_term}}' || '%'\n       OR answer ILIKE '%' || '{{$json.body.search_term}}' || '%')\nORDER BY updated_at DESC\nLIMIT 3",
-        "options": {}
+        "query": "SELECT question, answer, category\nFROM faq\nWHERE business_id = $1\n  AND (question ILIKE '%' || $2 || '%'\n       OR answer ILIKE '%' || $2 || '%')\nORDER BY updated_at DESC\nLIMIT 3",
+        "options": {
+          "queryReplacement": "={{ [$env.DEFAULT_BUSINESS_ID ?? null, $json.body.search_term ?? null] }}"
+        }
       },
       "id": "n5-pg-search",
       "name": "Postgres - Search FAQ by Term",
@@ -89,12 +95,13 @@
       "position": [
         -180,
         420
-      ]
+      ],
+      "alwaysOutputData": true
     },
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { \"results\": $input.all().map(item => item.json) } }}",
+        "responseBody": "={{ { \"results\": $input.all().map(item => item.json).filter(r => r.question) } }}",
         "options": {}
       },
       "id": "n6-respond",
@@ -155,6 +162,8 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 600
   }
 }

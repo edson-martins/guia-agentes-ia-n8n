@@ -53,8 +53,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT count(*) as attempts FROM execution_logs\nWHERE workflow_name = '{{$json.failed_workflow}}'\n  AND event_type = 'automatic_retry'\n  AND created_at > now() - interval '1 hour'",
-        "options": {}
+        "query": "SELECT count(*) as attempts FROM execution_logs\nWHERE workflow_name = $1\n  AND event_type = 'automatic_retry'\n  AND created_at > now() - interval '1 hour'",
+        "options": {
+          "queryReplacement": "={{ [$json.failed_workflow ?? null] }}"
+        }
       },
       "id": "n3-pg-count-attempts",
       "name": "Postgres - Count Recent Attempts",
@@ -123,7 +125,9 @@
             }
           ]
         },
-        "options": {}
+        "options": {
+          "timeout": 30000
+        }
       },
       "id": "n6-http-retry",
       "name": "HTTP - Re-run Workflow",
@@ -137,8 +141,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO execution_logs (workflow_name, event_type, level, message)\nVALUES ('{{$node[\"Extract Error Details\"].json.failed_workflow}}', 'automatic_retry', 'warning', 'Automatic retry after failure: {{$node[\"Extract Error Details\"].json.error_message}}')",
-        "options": {}
+        "query": "INSERT INTO execution_logs (workflow_name, event_type, level, message)\nVALUES ($1, 'automatic_retry', 'warning', 'Automatic retry after failure: ' || coalesce($2, ''))",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Extract Error Details\"].json.failed_workflow ?? null, $node[\"Extract Error Details\"].json.error_message ?? null] }}"
+        }
       },
       "id": "n7-pg-log-retry",
       "name": "Postgres - Retry Log",
@@ -165,7 +171,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { \"session\": $env.WAHA_DEFAULT_SESSION, \"chatId\": $env.OPERATOR_WHATSAPP, \"text\": \"🔴 Workflow \" + $node[\"Extract Error Details\"].json.failed_workflow + \" failed 3 times and stopped retrying on its own.\\n\\nError: \" + $node[\"Extract Error Details\"].json.error_message + \"\\nNode: \" + $node[\"Extract Error Details\"].json.failed_node + \"\\nExecution: \" + $node[\"Extract Error Details\"].json.execution_id } }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "id": "n8-http-alert",
       "name": "HTTP - Alert Operator (WAHA)",
@@ -179,8 +187,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO execution_logs (workflow_name, event_type, level, message)\nVALUES ('{{$node[\"Extract Error Details\"].json.failed_workflow}}', 'permanent_failure', 'error', 'Automatic retries exhausted: {{$node[\"Extract Error Details\"].json.error_message}}')",
-        "options": {}
+        "query": "INSERT INTO execution_logs (workflow_name, event_type, level, message)\nVALUES ($1, 'permanent_failure', 'error', 'Automatic retries exhausted: ' || coalesce($2, ''))",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Extract Error Details\"].json.failed_workflow ?? null, $node[\"Extract Error Details\"].json.error_message ?? null] }}"
+        }
       },
       "id": "n9-pg-log-failure",
       "name": "Postgres - Permanent Failure Log",
@@ -280,9 +290,11 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "executionTimeout": 900
   },
   "meta": {
     "note": "Set this workflow as the 'Error Workflow' in the settings of any other workflow (Settings > Error Workflow) so that it fires automatically when that workflow fails."
-  }
+  },
+  "id": "GuideErrBackoff1"
 }

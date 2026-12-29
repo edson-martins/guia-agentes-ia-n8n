@@ -26,7 +26,8 @@
         "promptType": "define",
         "text": "={{$json.message}}",
         "options": {
-          "systemMessage": "Classify the customer's message into exactly one category: question, scheduling, tech_support, complaint or other. Reply ONLY in JSON in the format {\"category\": \"...\", \"summary\": \"...\"}, with no additional text before or after."
+          "systemMessage": "Classify the customer's message into exactly one category: question, scheduling, tech_support, complaint or other. Reply ONLY in JSON in the format {\"category\": \"...\", \"summary\": \"...\"}, with no additional text before or after.",
+          "maxIterations": 10
         }
       },
       "id": "n2-agent",
@@ -81,7 +82,9 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 300
   },
   "meta": {
     "note": "This is the base pattern to replicate as faq_agent, scheduling_agent and tech_support_agent, referenced in workflow 05. Change the systemMessage and the output format according to each sub-agent's specialty."

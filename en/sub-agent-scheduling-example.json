@@ -30,7 +30,8 @@
         "promptType": "define",
         "text": "={{$json.message}}",
         "options": {
-          "systemMessage": "You are the Scheduling Agent. You handle booking, rescheduling and cancelling appointments. Always use check_availability before confirming any new time slot. Never assume a slot is free. Once the customer has confirmed, use create_appointment (to book) or cancel_appointment (to cancel or reschedule, which means cancelling the old one and creating a new one). Never make up availability or confirm anything before actually checking."
+          "systemMessage": "You are the Scheduling Agent. You handle booking, rescheduling and cancelling appointments. Always use check_availability before confirming any new time slot. Never assume a slot is free. Once the customer has confirmed, use create_appointment (to book) or cancel_appointment (to cancel or reschedule, which means cancelling the old one and creating a new one). Never make up availability or confirm anything before actually checking.",
+          "maxIterations": 10
         }
       },
       "id": "n2-agent",
@@ -81,7 +82,16 @@
         "url": "={{$env.N8N_BASE_URL}}/webhook/freebusy-check",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { \"calendar_id\": $env.DEFAULT_CALENDAR_ID, \"date\": $fromAI('date', 'date in YYYY-MM-DD format') } }}"
+        "jsonBody": "={{ { \"calendar_id\": $env.DEFAULT_CALENDAR_ID, \"date\": $fromAI('date', 'date in YYYY-MM-DD format') } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{$env.API_INTERNAL_KEY}}"
+            }
+          ]
+        }
       },
       "id": "n5-tool-availability",
       "name": "check_availability",
@@ -219,7 +229,9 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 300
   },
   "meta": {
     "note": "Depends on workflow 09 (freebusy-cache.json) for the availability lookup. The /appointments and /appointments/cancel routes belong to your internal API (the same one used by workflows 01/02). Adapt the field names to your real schema."

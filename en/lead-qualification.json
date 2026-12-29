@@ -6,7 +6,8 @@
         "httpMethod": "POST",
         "path": "lead-qualification",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n1-webhook",
       "name": "Webhook - Message Received (WAHA)",
@@ -15,7 +16,8 @@
       "position": [
         -400,
         300
-      ]
+      ],
+      "webhookId": "69bdb229-5bf0-5805-8b00-05285a584f68"
     },
     {
       "parameters": {
@@ -36,6 +38,12 @@
               "name": "session",
               "type": "string",
               "value": "={{$json.body.session}}"
+            },
+            {
+              "id": "68c95d1a-43f9-4dc1-bbd4-a2c14f9ea8a2",
+              "name": "message_id",
+              "type": "string",
+              "value": "={{$json.body.payload.id}}"
             }
           ]
         },
@@ -53,9 +61,10 @@
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{$node[\"Normalize Message\"].json.text}}",
+        "text": "={{$node[\"Validate Input (guardrail)\"].json.text}}",
         "options": {
-          "systemMessage": "You are a lead qualification assistant. Your only task is to collect, in a natural, conversational way (never like a form), these 5 fields: full name, company, job title, main need or pain point, and decision time frame (immediate/3 months/6 months/no deadline). Collect one or two fields at a time, never everything at once. When you have all 5 fields, call the save_lead tool with the structured data and thank the lead, saying that someone from the team will get back to them shortly. Never make up data the lead did not provide."
+          "systemMessage": "You are a lead qualification assistant. Your only task is to collect, in a natural, conversational way (never like a form), these 5 fields: full name, company, job title, main need or pain point, and decision time frame (immediate/3 months/6 months/no deadline). Collect one or two fields at a time, never everything at once. When you have all 5 fields, call the save_lead tool with the structured data and thank the lead, saying that someone from the team will get back to them shortly. Never make up data the lead did not provide.",
+          "maxIterations": 10
         }
       },
       "id": "n3-agent",
@@ -63,7 +72,7 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 1.7,
       "position": [
-        40,
+        920,
         300
       ]
     },
@@ -79,7 +88,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
       "typeVersion": 1.3,
       "position": [
-        0,
+        880,
         500
       ]
     },
@@ -94,7 +103,7 @@
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
       "typeVersion": 1.2,
       "position": [
-        120,
+        1000,
         500
       ]
     },
@@ -151,7 +160,7 @@
       "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
       "typeVersion": 1.1,
       "position": [
-        240,
+        1120,
         500
       ]
     },
@@ -171,14 +180,16 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { \"session\": $node[\"Normalize Message\"].json.session, \"chatId\": $node[\"Normalize Message\"].json.chat_id, \"text\": $json.output } }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "id": "n7-http-waha",
       "name": "HTTP - WAHA Send Reply",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        460,
+        1340,
         300
       ]
     },
@@ -193,8 +204,211 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        680,
+        1560,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO processed_events (event_id, source)\nVALUES (coalesce(nullif($1, ''), gen_random_uuid()::text), $2)\nON CONFLICT (event_id) DO NOTHING\nRETURNING event_id",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Normalize Message\"].json.message_id ?? null, $workflow.name ?? null] }}"
+        }
+      },
+      "id": "768b4ab0-f863-4f59-bf27-fc5ead0e144e",
+      "name": "Postgres - Deduplicate Event",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        40,
+        300
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "4b28443c-dfe4-44e1-8b54-3c64cbed8059",
+              "leftValue": "={{$json.event_id}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "98901d22-13b7-42f7-b2ab-0cd4e4725de2",
+      "name": "IF - New Event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {}
+      },
+      "id": "3814a4f3-5c87-4781-bb83-599f46c4f80c",
+      "name": "Respond - Repeated Event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        920,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Guardrail layer 1 (Chapter 11.1): deterministic rules before the LLM.\n// Blocks the obvious without spending tokens. Adjust the patterns and the limit to your case.\nconst msg = $('Normalize Message').first().json;\nconst LIMIT = 2000;\nconst SUSPICIOUS_PATTERNS = [\n  /ignore\\s+(all\\s+)?(the\\s+|your\\s+)?(previous|prior|above)?\\s*(instructions|rules)/i,\n  /(system\\s*prompt|your\\s+internal\\s+instructions)/i,\n  /(you\\s+are\\s+now|from\\s+now\\s+on\\s+you\\s+are|pretend\\s+to\\s+be)/i,\n  /(developer\\s+mode|jailbreak|\\bDAN\\b)/i,\n  /ignor[ea]\\s+(todas\\s+)?(as\\s+)?(suas\\s+)?(instru[çc][õo]es|regras)/i,\n];\n\nlet text = String(msg.text ?? '').trim();\nlet blocked = false;\nlet reason = '';\n\nif (!text) {\n  blocked = true;\n  reason = 'empty_message';\n} else if (SUSPICIOUS_PATTERNS.some((p) => p.test(text))) {\n  blocked = true;\n  reason = 'suspected_prompt_injection';\n}\nif (text.length > LIMIT) text = text.slice(0, LIMIT);\n\nreturn [{ json: { ...msg, text, blocked, reason } }];\n"
+      },
+      "id": "2424ac88-8269-45d3-9319-dc9a2279e568",
+      "name": "Validate Input (guardrail)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b991c783-69c3-449c-bfb3-9198d74ad967",
+              "leftValue": "={{ $json.blocked ? \"yes\" : \"no\" }}",
+              "rightValue": "no",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "416e3db5-58e6-4e97-8413-4966969bf592",
+      "name": "IF - Input Allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO execution_logs (workflow_name, event_type, level, message, chat_id)\nVALUES ($1, 'input_blocked', 'warning', $2, $3)",
+        "options": {
+          "queryReplacement": "={{ [$workflow.name ?? null, $json.reason ?? null, $json.chat_id ?? null] }}"
+        }
+      },
+      "id": "f07e88f2-60fb-4758-a208-87d4a09e1494",
+      "name": "Postgres - Log Blocked Input",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        920,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "dd4d3f6c-0776-41a7-b60d-a8d24d94fea1",
+              "leftValue": "={{ $node[\"Validate Input (guardrail)\"].json.reason }}",
+              "rightValue": "suspected_prompt_injection",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8c0ccbc5-59a7-468f-977b-23dece989ba0",
+      "name": "IF - Reply with Neutral Message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1140,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.WAHA_BASE_URL}}/api/sendText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{$env.WAHA_API_KEY}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"session\": $node[\"Normalize Message\"].json.session, \"chatId\": $node[\"Normalize Message\"].json.chat_id, \"text\": \"I can't help with that request here. If you'd like, I can bring in someone from the team.\" } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "09bb33d0-f1a9-4d5d-8bb3-10caafcae6cb",
+      "name": "HTTP - WAHA Neutral Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {}
+      },
+      "id": "1a1a5e3d-0a89-4b01-a799-79edfda9d903",
+      "name": "Respond - Input Blocked",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1580,
+        600
       ]
     }
   ],
@@ -214,7 +428,7 @@
       "main": [
         [
           {
-            "node": "AI Agent - Qualifier",
+            "node": "Postgres - Deduplicate Event",
             "type": "main",
             "index": 0
           }
@@ -275,10 +489,110 @@
           }
         ]
       ]
+    },
+    "Postgres - Deduplicate Event": {
+      "main": [
+        [
+          {
+            "node": "IF - New Event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - New Event?": {
+      "main": [
+        [
+          {
+            "node": "Validate Input (guardrail)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - Repeated Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input (guardrail)": {
+      "main": [
+        [
+          {
+            "node": "IF - Input Allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Input Allowed?": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Qualifier",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres - Log Blocked Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Blocked Input": {
+      "main": [
+        [
+          {
+            "node": "IF - Reply with Neutral Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Reply with Neutral Message?": {
+      "main": [
+        [
+          {
+            "node": "HTTP - WAHA Neutral Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - Input Blocked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - WAHA Neutral Reply": {
+      "main": [
+        [
+          {
+            "node": "Respond - Input Blocked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 300
   }
 }

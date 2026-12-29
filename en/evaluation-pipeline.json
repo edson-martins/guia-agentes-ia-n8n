@@ -74,7 +74,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ {\n  \"model\": \"claude-sonnet-5\",\n  \"max_tokens\": 500,\n  \"messages\": [{\n    \"role\": \"user\",\n    \"content\": \"Evaluate this customer service conversation between an AI agent and a customer against these criteria: (1) it resolved the customer's request, (2) appropriate tone, (3) it did not make up information, (4) it escalated to a human when it should have. Give a score from 0 to 10 for each criterion and an overall score. Reply ONLY in JSON: {\\\"resolution\\\": N, \\\"tone\\\": N, \\\"accuracy\\\": N, \\\"appropriate_escalation\\\": N, \\\"overall_score\\\": N, \\\"justification\\\": \\\"...\\\"}.\\n\\nConversation:\\n\" + JSON.stringify($json.messages)\n  }]\n} }}",
-        "options": {}
+        "options": {
+          "timeout": 120000
+        }
       },
       "id": "n4-http-claude-evaluate",
       "name": "HTTP - Claude Evaluate Conversation",
@@ -111,8 +113,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO conversation_evals (chat_id, business_id, resolution, tone, accuracy, appropriate_escalation, overall_score, justification, evaluated_at)\nVALUES (\n  '{{$node[\"Loop - One Conversation at a Time\"].json.chat_id}}',\n  {{$node[\"Loop - One Conversation at a Time\"].json.business_id}},\n  {{$json.evaluation.resolution}},\n  {{$json.evaluation.tone}},\n  {{$json.evaluation.accuracy}},\n  {{$json.evaluation.appropriate_escalation}},\n  {{$json.evaluation.overall_score}},\n  '{{$json.evaluation.justification}}',\n  now()\n)",
-        "options": {}
+        "query": "INSERT INTO conversation_evals (chat_id, business_id, resolution, tone, accuracy, appropriate_escalation, overall_score, justification, evaluated_at)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Loop - One Conversation at a Time\"].json.chat_id ?? null, $node[\"Loop - One Conversation at a Time\"].json.business_id ?? null, $json.evaluation.resolution ?? null, $json.evaluation.tone ?? null, $json.evaluation.accuracy ?? null, $json.evaluation.appropriate_escalation ?? null, $json.evaluation.overall_score ?? null, $json.evaluation.justification ?? null] }}"
+        }
       },
       "id": "n6-pg-save-eval",
       "name": "Postgres - Save Evaluation",
@@ -170,7 +174,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { \"session\": $env.WAHA_DEFAULT_SESSION, \"chatId\": $env.OPERATOR_WHATSAPP, \"text\": \"⚠️ Low-scoring conversation (\" + $node[\"Parse Evaluation\"].json.evaluation.overall_score + \"/10): \" + $node[\"Loop - One Conversation at a Time\"].json.chat_id + \"\\nReason: \" + $node[\"Parse Evaluation\"].json.evaluation.justification } }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "id": "n8-http-quality-alert",
       "name": "HTTP - Alert Low Quality",
@@ -282,6 +288,8 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 3600
   }
 }

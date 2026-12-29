@@ -4,9 +4,10 @@
     {
       "parameters": {
         "httpMethod": "GET",
-        "path": "business-info/:business_id",
+        "path": "business-info",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n1-webhook-info",
       "name": "Webhook - GET business-info",
@@ -15,13 +16,16 @@
       "position": [
         -600,
         100
-      ]
+      ],
+      "webhookId": "8e4a9432-016d-5008-a735-ad5600a0f386"
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT business_id, name, address, opening_hours, contact_phone FROM business WHERE business_id = {{$json.params.business_id}}",
-        "options": {}
+        "query": "SELECT business_id, name, address, opening_hours, contact_phone FROM business WHERE business_id = $1",
+        "options": {
+          "queryReplacement": "={{ [$json.query.business_id ?? null] }}"
+        }
       },
       "id": "n2-pg-info",
       "name": "Postgres - Get Business Info",
@@ -52,7 +56,8 @@
         "httpMethod": "POST",
         "path": "leads",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n4-webhook-leads",
       "name": "Webhook - POST leads",
@@ -61,13 +66,16 @@
       "position": [
         -600,
         260
-      ]
+      ],
+      "webhookId": "83b43909-ec58-5e11-8efa-21f7d507b0ac"
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO leads (chat_id, name, company, job_title, need, deadline)\nVALUES ('{{$json.body.chat_id}}', '{{$json.body.name}}', '{{$json.body.company}}', '{{$json.body.job_title}}', '{{$json.body.need}}', '{{$json.body.deadline}}')\nRETURNING id",
-        "options": {}
+        "query": "INSERT INTO leads (chat_id, name, company, job_title, need, deadline)\nVALUES ($1, $2, $3, $4, $5, $6)\nRETURNING id",
+        "options": {
+          "queryReplacement": "={{ [$json.body.chat_id ?? null, $json.body.name ?? null, $json.body.company ?? null, $json.body.job_title ?? null, $json.body.need ?? null, $json.body.deadline ?? null] }}"
+        }
       },
       "id": "n5-pg-lead",
       "name": "Postgres - Insert Lead",
@@ -98,7 +106,8 @@
         "httpMethod": "POST",
         "path": "appointments",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n7-webhook-create",
       "name": "Webhook - POST appointments",
@@ -107,13 +116,16 @@
       "position": [
         -600,
         420
-      ]
+      ],
+      "webhookId": "7592c2f6-936d-51c6-a33b-c7d9677fe488"
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO appointments (business_id, chat_id, patient_name, specialty, appointment_at, status)\nVALUES ({{$env.DEFAULT_BUSINESS_ID}}, '{{$json.body.chat_id}}', '{{$json.body.patient_name}}', '{{$json.body.specialty}}', '{{$json.body.appointment_at}}', 'scheduled')\nRETURNING id, appointment_at",
-        "options": {}
+        "query": "INSERT INTO appointments (business_id, chat_id, patient_name, specialty, appointment_at, status)\nVALUES ($1, $2, $3, $4, $5, 'scheduled')\nRETURNING id, appointment_at",
+        "options": {
+          "queryReplacement": "={{ [$env.DEFAULT_BUSINESS_ID ?? null, $json.body.chat_id ?? null, $json.body.patient_name ?? null, $json.body.specialty ?? null, $json.body.appointment_at ?? null] }}"
+        }
       },
       "id": "n8-pg-create",
       "name": "Postgres - Create Appointment",
@@ -144,7 +156,8 @@
         "httpMethod": "PATCH",
         "path": "appointments/cancel",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n10-webhook-cancel",
       "name": "Webhook - PATCH appointments/cancel",
@@ -153,13 +166,16 @@
       "position": [
         -600,
         580
-      ]
+      ],
+      "webhookId": "23507012-2312-540d-b08a-d6993cbbc677"
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=UPDATE appointments\nSET status = 'cancelled'\nWHERE (\n  {{$json.body.appointment_id}}::text IS NOT NULL AND id = NULLIF('{{$json.body.appointment_id}}', '')::bigint\n) OR (\n  chat_id = '{{$json.body.chat_id}}' AND status = 'scheduled'\n)\nRETURNING id",
-        "options": {}
+        "query": "UPDATE appointments\nSET status = 'cancelled'\nWHERE status = 'scheduled'\n  AND chat_id = $2\n  AND (NULLIF($1::text, '') IS NULL OR id = NULLIF($1::text, '')::bigint)\nRETURNING id",
+        "options": {
+          "queryReplacement": "={{ [$json.body.appointment_id ?? null, $json.body.chat_id ?? null] }}"
+        }
       },
       "id": "n11-pg-cancel",
       "name": "Postgres - Cancel Appointment",
@@ -278,7 +294,9 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuideErrBackoff1",
+    "executionTimeout": 300
   },
   "meta": {
     "note": "Support workflow, not listed in Appendix B of the book. It stands in for 'your internal API' in workflows 01, 02 and the scheduling sub-agent. Set API_BASE_URL to point to this workflow's webhook base (e.g. https://your-n8n.com/webhook). This is a teaching stand-in: in a real application, these routes usually live in your own API (FastAPI, etc.), not in n8n."
