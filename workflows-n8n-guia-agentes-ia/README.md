@@ -20,10 +20,11 @@ sistema antes de qualquer uso em produção.
 
 ## Versão do n8n
 
-Os workflows foram testados no n8n 1.123.82, a mesma versão citada na Nota legal do livro. No n8n 2.x, dois cuidados são necessários antes de testar:
+Esta versão dos workflows foi testada no n8n 2.49.9, com Postgres e Redis. A versão anterior foi testada no n8n 1.123.82, a mesma citada na Nota legal do livro, e os recursos usados nas correções (Query Parameters em array, autenticação por header no Webhook, timeout no HTTP Request) existem também na 1.x. No n8n 2.x, três cuidados antes de testar:
 
 - **Variáveis de ambiente.** A versão 2 bloqueia por padrão o acesso a `$env`. Defina `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` no ambiente da instância (veja o passo 4 do `GUIA_AMBIENTE_ESTUDO.md`).
 - **Publicação.** Na versão 2, salvar e publicar são etapas separadas. Depois de importar, use **Publish** para o workflow receber chamadas de produção.
+- **Workflow de erro.** Na versão 2, o `error-handler-backoff.json` também precisa estar publicado. Sem isso, o n8n registra no log que o workflow de erro "is not active" e não o executa.
 
 Os nós **HTTP Request Tool** (legado) e as versões 1.x do **AI Agent** usados aqui funcionam na 2.x, mas foram removidos no n8n 3.0. Uma versão destes arquivos para a 3.x será publicada neste repositório.
 
@@ -37,10 +38,37 @@ Os fluxos em YAML dos capítulos são didáticos. Estes arquivos são implementa
 - `avaliacao-pipeline.json`: avaliação diária às 6h (no livro, semanal).
 - `error-handler-backoff.json`: até 3 novas tentativas por hora, com espera de 30 s, 60 s e 120 s mais um valor aleatório, e alerta ao operador pelo WhatsApp.
 
+## O que mudou nesta versão
+
+Os workflows passaram pelo revisor automático do plugin de skills do livro (`revisar-workflow-n8n`) e foram corrigidos. Na versão anterior, ele encontrava 23 pontos de severidade alta e 35 médios; nesta, nenhum dos dois. Continuam alguns pontos de severidade baixa que dependem do seu caso, como registrar tokens por execução e critérios de escalação nos prompts de qualificação e dos sub-agentes.
+
+- **SQL com parâmetros.** As queries montavam o texto com `{{ }}` e valores vindos do webhook, do LLM ou da planilha. Um nome com apóstrofo quebrava a query, e um valor malicioso podia alterar o SQL. Agora toda query usa `$1, $2…` com os valores em **Options → Query Parameters**, numa expressão que devolve um array (`{{ [ $json.body.nome ?? null, … ] }}`). O `?? null` mantém cada valor na sua posição quando um campo não vem.
+- **Webhooks autenticados.** Todos os webhooks usam **Authentication → Header Auth** e só aceitam chamadas com o header `X-Api-Key` correto. As ferramentas que chamam webhooks do próprio n8n enviam esse header, e o WAHA envia pelo `customHeaders` (veja o passo 7 do guia).
+- **Workflow de erro.** Os workflows apontam para o `error-handler-backoff.json` em **Settings → Error Workflow**.
+- **Timeout.** Toda chamada HTTP tem timeout (15 s para WAHA e Google, 60 s para baixar arquivo, 120 s para a API da Anthropic), e cada workflow tem um tempo máximo de execução.
+- **Limite de iterações.** Cada AI Agent para em 10 iterações (Capítulo 9.3), para um loop de ferramentas não consumir tokens sem limite.
+- **Deduplicação.** O WAHA reenvia o evento quando não recebe resposta a tempo. Os quatro fluxos de WhatsApp gravam o ID da mensagem na tabela `processed_events` e respondem sem processar quando o mesmo ID chega de novo.
+- **Validação de entrada antes do agente.** Os fluxos de WhatsApp têm o nó `Validar Entrada (guardrail)`, a primeira camada do Capítulo 11. Mensagem vazia não segue. Mensagem com padrão de prompt injection não chega ao agente, fica registrada em `execution_logs` e recebe uma resposta neutra. Texto acima de 2.000 caracteres é cortado.
+- **Lembrete marcado com o ID certo.** O `lembrete-agendamento.json` marcava o envio usando o ID da resposta do WAHA, e não o do agendamento. O lembrete não ficava marcado e podia ser enviado de novo na verificação seguinte.
+- **Cancelamento só do próprio chat.** A rota `/appointments/cancel` cancelava qualquer agendamento pelo ID. Agora só cancela agendamentos do `chat_id` que pediu.
+- **`/business-info` com o id na query.** O caminho dinâmico `business-info/:business_id` faz o n8n colocar o ID do webhook na frente da URL, e a chamada documentada não chegava ao workflow. Agora a rota é `GET /business-info?business_id=1`.
+- **FAQ sem resultado.** Quando a busca não encontrava nada, o webhook respondia vazio. Agora responde `{"resultados": []}`.
+- **URLs estáveis.** Cada webhook tem um `webhookId` fixo, e a URL é a mesma importando pela interface ou pela linha de comando.
+
+Se você já tinha importado a versão anterior, rode de novo o `schema-estudo.sql` (ele só cria o que falta, inclusive a nova tabela `processed_events`) e importe os workflows outra vez.
+
 ## Como importar
 
 No painel do n8n: menu lateral → **Workflows** → **Import from File** →
 selecione o `.json` correspondente.
+
+Pela linha de comando, o n8n mantém o ID de cada workflow, e o vínculo com o workflow de erro já vem pronto:
+
+```bash
+n8n import:workflow --separate --input=pasta-com-os-json/
+```
+
+Importando pela interface, o n8n cria IDs novos. Nesse caso, abra cada workflow, vá em **Settings → Error Workflow** e escolha o `Guia Enterprise — 06. Error Handler com Backoff`.
 
 ## Tabela de referência
 
@@ -74,6 +102,7 @@ importação e teste. Esta seção do README só resume o essencial; o guia
 
 - **Anthropic** (nos nodes `Anthropic Chat Model`, tipo `@n8n/n8n-nodes-langchain.lmChatAnthropic`)
 - **Postgres** (em todos os nodes Postgres) — aponte pro banco criado com `schema-estudo.sql`
+- **Header Auth** (em todos os nodes Webhook) — nome `X-Api-Key`, valor igual ao da variável `API_INTERNAL_KEY`
 - **Redis** (workflows 04 e 09)
 - **Google Sheets OAuth2** (workflow 03, opcional)
 - **Google Calendar OAuth2** (workflow 09, opcional)

@@ -30,7 +30,8 @@
         "promptType": "define",
         "text": "={{$json.mensagem}}",
         "options": {
-          "systemMessage": "Você é o Agente de Agendamento. Cuida de marcar, remarcar e cancelar horários. Sempre use consultar_disponibilidade antes de confirmar qualquer novo horário — nunca assuma que um horário está livre. Depois de confirmado com o cliente, use criar_agendamento (para marcar) ou cancelar_agendamento (para cancelar/remarcar, que é cancelar o antigo e criar um novo). Nunca invente disponibilidade ou confirme algo antes de checar de verdade."
+          "systemMessage": "Você é o Agente de Agendamento. Cuida de marcar, remarcar e cancelar horários. Sempre use consultar_disponibilidade antes de confirmar qualquer novo horário — nunca assuma que um horário está livre. Depois de confirmado com o cliente, use criar_agendamento (para marcar) ou cancelar_agendamento (para cancelar/remarcar, que é cancelar o antigo e criar um novo). Nunca invente disponibilidade ou confirme algo antes de checar de verdade.",
+          "maxIterations": 10
         }
       },
       "id": "n2-agent",
@@ -81,7 +82,16 @@
         "url": "={{$env.N8N_BASE_URL}}/webhook/freebusy-consultar",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { \"calendar_id\": $env.DEFAULT_CALENDAR_ID, \"data\": $fromAI('data', 'data no formato AAAA-MM-DD') } }}"
+        "jsonBody": "={{ { \"calendar_id\": $env.DEFAULT_CALENDAR_ID, \"data\": $fromAI('data', 'data no formato AAAA-MM-DD') } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{$env.API_INTERNAL_KEY}}"
+            }
+          ]
+        }
       },
       "id": "n5-tool-disponibilidade",
       "name": "consultar_disponibilidade",
@@ -219,7 +229,9 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuiaErroBackoff1",
+    "executionTimeout": 300
   },
   "meta": {
     "note": "Depende do workflow 09 (freebusy-cache.json) para a consulta de disponibilidade. As rotas /appointments e /appointments/cancel são da sua API interna (mesma usada pelos workflows 01/02) — adapte os nomes de campo pro seu schema real."

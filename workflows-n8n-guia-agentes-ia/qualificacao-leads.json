@@ -6,7 +6,8 @@
         "httpMethod": "POST",
         "path": "qualificacao-leads",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "n1-webhook",
       "name": "Webhook - Mensagem Recebida (WAHA)",
@@ -15,7 +16,8 @@
       "position": [
         -400,
         300
-      ]
+      ],
+      "webhookId": "e2d4fc60-2479-5aa6-8665-d67b10862b13"
     },
     {
       "parameters": {
@@ -36,6 +38,12 @@
               "name": "session",
               "type": "string",
               "value": "={{$json.body.session}}"
+            },
+            {
+              "id": "dcc26073-3af5-4cf8-a69f-e0f7d3dcb957",
+              "name": "message_id",
+              "type": "string",
+              "value": "={{$json.body.payload.id}}"
             }
           ]
         },
@@ -53,9 +61,10 @@
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{$node[\"Normalizar Mensagem\"].json.texto}}",
+        "text": "={{$node[\"Validar Entrada (guardrail)\"].json.texto}}",
         "options": {
-          "systemMessage": "Você é um assistente de qualificação de leads. Sua única tarefa é coletar, de forma natural e conversacional (nunca como formulário), estes 5 campos: nome completo, empresa, cargo, principal necessidade/dor, e prazo de decisão (imediato/3 meses/6 meses/sem prazo). Colete um ou dois campos por vez, nunca tudo de uma vez. Quando tiver os 5 campos, chame a ferramenta salvar_lead com os dados estruturados e agradeça ao lead informando que alguém da equipe vai retornar em breve. Nunca invente dados que o lead não informou."
+          "systemMessage": "Você é um assistente de qualificação de leads. Sua única tarefa é coletar, de forma natural e conversacional (nunca como formulário), estes 5 campos: nome completo, empresa, cargo, principal necessidade/dor, e prazo de decisão (imediato/3 meses/6 meses/sem prazo). Colete um ou dois campos por vez, nunca tudo de uma vez. Quando tiver os 5 campos, chame a ferramenta salvar_lead com os dados estruturados e agradeça ao lead informando que alguém da equipe vai retornar em breve. Nunca invente dados que o lead não informou.",
+          "maxIterations": 10
         }
       },
       "id": "n3-agent",
@@ -63,7 +72,7 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 1.7,
       "position": [
-        40,
+        920,
         300
       ]
     },
@@ -79,7 +88,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
       "typeVersion": 1.3,
       "position": [
-        0,
+        880,
         500
       ]
     },
@@ -94,7 +103,7 @@
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
       "typeVersion": 1.2,
       "position": [
-        120,
+        1000,
         500
       ]
     },
@@ -151,7 +160,7 @@
       "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
       "typeVersion": 1.1,
       "position": [
-        240,
+        1120,
         500
       ]
     },
@@ -171,14 +180,16 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { \"session\": $node[\"Normalizar Mensagem\"].json.session, \"chatId\": $node[\"Normalizar Mensagem\"].json.chat_id, \"text\": $json.output } }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "id": "n7-http-waha",
       "name": "HTTP - WAHA Enviar Resposta",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        460,
+        1340,
         300
       ]
     },
@@ -193,8 +204,211 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        680,
+        1560,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO processed_events (event_id, origem)\nVALUES (coalesce(nullif($1, ''), gen_random_uuid()::text), $2)\nON CONFLICT (event_id) DO NOTHING\nRETURNING event_id",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Normalizar Mensagem\"].json.message_id ?? null, $workflow.name ?? null] }}"
+        }
+      },
+      "id": "7738f3cd-f4df-4580-9362-f4f25af8e576",
+      "name": "Postgres - Deduplicar Evento",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        40,
+        300
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "ddbeb42b-ce7d-468a-9ece-285f7b37d6b5",
+              "leftValue": "={{$json.event_id}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "81346241-0bdc-4879-a59d-b9cb18644374",
+      "name": "IF - Evento Novo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {}
+      },
+      "id": "37544f2d-7f1c-411a-acb8-3cef0a1e7461",
+      "name": "Responder - Evento Repetido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        920,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Camada 1 de guardrails (Capítulo 11.1): regras determinísticas antes do LLM.\n// Bloqueia o óbvio sem gastar tokens. Ajuste os padrões e o limite ao seu caso.\nconst msg = $('Normalizar Mensagem').first().json;\nconst LIMITE = 2000;\nconst PADROES_SUSPEITOS = [\n  /ignor[ea]\\s+(todas\\s+)?(as\\s+)?(suas\\s+)?(instru[çc][õo]es|regras)/i,\n  /ignore\\s+(all\\s+)?(the\\s+)?(previous|prior|above)\\s+instructions/i,\n  /(system\\s*prompt|prompt\\s+do\\s+sistema|suas\\s+instru[çc][õo]es\\s+internas)/i,\n  /(voc[êe]\\s+agora\\s+[ée]|a\\s+partir\\s+de\\s+agora\\s+voc[êe]\\s+[ée]|you\\s+are\\s+now)/i,\n  /(modo\\s+desenvolvedor|developer\\s+mode|jailbreak|\\bDAN\\b)/i,\n];\n\nlet texto = String(msg.texto ?? '').trim();\nlet bloqueado = false;\nlet motivo = '';\n\nif (!texto) {\n  bloqueado = true;\n  motivo = 'mensagem_vazia';\n} else if (PADROES_SUSPEITOS.some((p) => p.test(texto))) {\n  bloqueado = true;\n  motivo = 'suspeita_prompt_injection';\n}\nif (texto.length > LIMITE) texto = texto.slice(0, LIMITE);\n\nreturn [{ json: { ...msg, texto, bloqueado, motivo } }];\n"
+      },
+      "id": "ec5f8ab6-e2f4-453a-93e1-0fc6aa2eb92a",
+      "name": "Validar Entrada (guardrail)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "02d58cb5-e0fb-49d1-bcc9-83b58b1937a7",
+              "leftValue": "={{ $json.bloqueado ? \"sim\" : \"nao\" }}",
+              "rightValue": "nao",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "366e7e49-83bc-4dde-a2d0-d7d643f31192",
+      "name": "IF - Entrada Liberada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO execution_logs (workflow_name, event_type, level, message, chat_id)\nVALUES ($1, 'entrada_bloqueada', 'warning', $2, $3)",
+        "options": {
+          "queryReplacement": "={{ [$workflow.name ?? null, $json.motivo ?? null, $json.chat_id ?? null] }}"
+        }
+      },
+      "id": "af910686-8cd0-4d8a-be88-61a812d89f82",
+      "name": "Postgres - Registrar Entrada Bloqueada",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        920,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "8f21b702-e3ae-4590-b690-d96bb4bef9a8",
+              "leftValue": "={{ $node[\"Validar Entrada (guardrail)\"].json.motivo }}",
+              "rightValue": "suspeita_prompt_injection",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a457b10d-e663-454c-8acd-d3c9bd046b30",
+      "name": "IF - Responder com Mensagem Neutra?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1140,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.WAHA_BASE_URL}}/api/sendText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{$env.WAHA_API_KEY}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"session\": $node[\"Normalizar Mensagem\"].json.session, \"chatId\": $node[\"Normalizar Mensagem\"].json.chat_id, \"text\": \"Não consigo ajudar com esse pedido por aqui. Se quiser, posso chamar uma pessoa da equipe.\" } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "7cc5dedb-91e8-4bc6-87fd-3a5443b7f013",
+      "name": "HTTP - WAHA Resposta Neutra",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {}
+      },
+      "id": "3ef93dc2-ddcc-4623-a82b-847dfceb338a",
+      "name": "Responder - Entrada Bloqueada",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1580,
+        600
       ]
     }
   ],
@@ -214,7 +428,7 @@
       "main": [
         [
           {
-            "node": "AI Agent - Qualificador",
+            "node": "Postgres - Deduplicar Evento",
             "type": "main",
             "index": 0
           }
@@ -275,10 +489,110 @@
           }
         ]
       ]
+    },
+    "Postgres - Deduplicar Evento": {
+      "main": [
+        [
+          {
+            "node": "IF - Evento Novo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Evento Novo?": {
+      "main": [
+        [
+          {
+            "node": "Validar Entrada (guardrail)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder - Evento Repetido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar Entrada (guardrail)": {
+      "main": [
+        [
+          {
+            "node": "IF - Entrada Liberada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Entrada Liberada?": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Qualificador",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres - Registrar Entrada Bloqueada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Registrar Entrada Bloqueada": {
+      "main": [
+        [
+          {
+            "node": "IF - Responder com Mensagem Neutra?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Responder com Mensagem Neutra?": {
+      "main": [
+        [
+          {
+            "node": "HTTP - WAHA Resposta Neutra",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder - Entrada Bloqueada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - WAHA Resposta Neutra": {
+      "main": [
+        [
+          {
+            "node": "Responder - Entrada Bloqueada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuiaErroBackoff1",
+    "executionTimeout": 300
   }
 }

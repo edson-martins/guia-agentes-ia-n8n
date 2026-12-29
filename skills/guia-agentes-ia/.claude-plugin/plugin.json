@@ -1,0 +1,20 @@
+{
+  "name": "guia-agentes-ia",
+  "version": "1.0.0",
+  "description": "Skills e um subagente com as práticas do Guia Enterprise de Boas Práticas para Agentes de IA: Teste dos 6 Meses, decisão de usar agente, contrato de ferramenta, prompt, orquestração, revisão de workflows n8n, guardrails, LGPD, human-in-the-loop, resiliência, observabilidade, escala e custo.",
+  "author": {
+    "name": "Edson Martins",
+    "email": "contato@edsonmartins.com"
+  },
+  "homepage": "https://go.hotmart.com/L107459109B",
+  "repository": "https://github.com/edson-martins/guia-agentes-ia-n8n",
+  "keywords": [
+    "agentes de ia",
+    "n8n",
+    "arquitetura",
+    "produção",
+    "lgpd",
+    "guardrails"
+  ],
+  "license": "MIT"
+}

@@ -53,8 +53,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT count(*) as tentativas FROM execution_logs\nWHERE workflow_name = '{{$json.workflow_com_erro}}'\n  AND event_type = 'retry_automatico'\n  AND created_at > now() - interval '1 hour'",
-        "options": {}
+        "query": "SELECT count(*) as tentativas FROM execution_logs\nWHERE workflow_name = $1\n  AND event_type = 'retry_automatico'\n  AND created_at > now() - interval '1 hour'",
+        "options": {
+          "queryReplacement": "={{ [$json.workflow_com_erro ?? null] }}"
+        }
       },
       "id": "n3-pg-contar-tentativas",
       "name": "Postgres - Contar Tentativas Recentes",
@@ -123,7 +125,9 @@
             }
           ]
         },
-        "options": {}
+        "options": {
+          "timeout": 30000
+        }
       },
       "id": "n6-http-retry",
       "name": "HTTP - Re-executar Workflow",
@@ -137,8 +141,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO execution_logs (workflow_name, event_type, level, message)\nVALUES ('{{$node[\"Extrair Detalhes do Erro\"].json.workflow_com_erro}}', 'retry_automatico', 'warning', 'Tentativa automática após falha: {{$node[\"Extrair Detalhes do Erro\"].json.mensagem_erro}}')",
-        "options": {}
+        "query": "INSERT INTO execution_logs (workflow_name, event_type, level, message)\nVALUES ($1, 'retry_automatico', 'warning', 'Tentativa automática após falha: ' || coalesce($2, ''))",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Extrair Detalhes do Erro\"].json.workflow_com_erro ?? null, $node[\"Extrair Detalhes do Erro\"].json.mensagem_erro ?? null] }}"
+        }
       },
       "id": "n7-pg-log-retry",
       "name": "Postgres - Log de Retry",
@@ -165,7 +171,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { \"session\": $env.WAHA_DEFAULT_SESSION, \"chatId\": $env.OPERATOR_WHATSAPP, \"text\": \"🔴 Workflow \" + $node[\"Extrair Detalhes do Erro\"].json.workflow_com_erro + \" falhou 3x e parou de tentar sozinho.\\n\\nErro: \" + $node[\"Extrair Detalhes do Erro\"].json.mensagem_erro + \"\\nNode: \" + $node[\"Extrair Detalhes do Erro\"].json.node_com_erro + \"\\nExecution: \" + $node[\"Extrair Detalhes do Erro\"].json.execution_id } }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "id": "n8-http-alerta",
       "name": "HTTP - Alertar Operador (WAHA)",
@@ -179,8 +187,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=INSERT INTO execution_logs (workflow_name, event_type, level, message)\nVALUES ('{{$node[\"Extrair Detalhes do Erro\"].json.workflow_com_erro}}', 'falha_definitiva', 'error', 'Esgotadas as tentativas automáticas: {{$node[\"Extrair Detalhes do Erro\"].json.mensagem_erro}}')",
-        "options": {}
+        "query": "INSERT INTO execution_logs (workflow_name, event_type, level, message)\nVALUES ($1, 'falha_definitiva', 'error', 'Esgotadas as tentativas automáticas: ' || coalesce($2, ''))",
+        "options": {
+          "queryReplacement": "={{ [$node[\"Extrair Detalhes do Erro\"].json.workflow_com_erro ?? null, $node[\"Extrair Detalhes do Erro\"].json.mensagem_erro ?? null] }}"
+        }
       },
       "id": "n9-pg-log-falha",
       "name": "Postgres - Log de Falha Definitiva",
@@ -280,9 +290,11 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "executionTimeout": 900
   },
   "meta": {
     "note": "Configure este workflow como 'Error Workflow' nas Settings de qualquer outro workflow (Settings > Error Workflow) para que ele seja disparado automaticamente quando aquele workflow falhar."
-  }
+  },
+  "id": "GuiaErroBackoff1"
 }

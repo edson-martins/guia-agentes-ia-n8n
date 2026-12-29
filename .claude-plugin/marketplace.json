@@ -1,0 +1,18 @@
+{
+  "name": "edson-martins",
+  "owner": {
+    "name": "Edson Martins",
+    "email": "contato@edsonmartins.com"
+  },
+  "metadata": {
+    "description": "Plugins de Edson Martins para Claude Code, a partir do livro Guia Enterprise de Boas Práticas para Agentes de IA."
+  },
+  "plugins": [
+    {
+      "name": "guia-agentes-ia",
+      "source": "./skills/guia-agentes-ia",
+      "description": "Skills do livro Guia Enterprise de Boas Práticas para Agentes de IA: Teste dos 6 Meses, revisão de workflows n8n, guardrails, LGPD, resiliência, observabilidade, custo e mais.",
+      "version": "1.0.0"
+    }
+  ]
+}

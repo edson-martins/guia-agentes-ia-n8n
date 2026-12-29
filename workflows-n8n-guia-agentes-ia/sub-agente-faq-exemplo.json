@@ -26,7 +26,8 @@
         "promptType": "define",
         "text": "={{$json.pergunta}}",
         "options": {
-          "systemMessage": "Você é o Agente de FAQ. Responda dúvidas gerais do cliente usando exclusivamente a ferramenta consultar_faq — nunca invente uma resposta que não veio da base de FAQ. Se a busca não retornar nada relevante, diga claramente que não encontrou essa informação e sugira que o Agente Gerente escale para um humano. Responda de forma direta, em 1-3 frases."
+          "systemMessage": "Você é o Agente de FAQ. Responda dúvidas gerais do cliente usando exclusivamente a ferramenta consultar_faq — nunca invente uma resposta que não veio da base de FAQ. Se a busca não retornar nada relevante, diga claramente que não encontrou essa informação e sugira que o Agente Gerente escale para um humano. Responda de forma direta, em 1-3 frases.",
+          "maxIterations": 10
         }
       },
       "id": "n2-agent",
@@ -62,7 +63,16 @@
         "url": "={{$env.N8N_BASE_URL}}/webhook/faq-consultar",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { \"termo_busca\": $fromAI('termo_busca', 'palavras-chave da pergunta do cliente') } }}"
+        "jsonBody": "={{ { \"termo_busca\": $fromAI('termo_busca', 'palavras-chave da pergunta do cliente') } }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{$env.API_INTERNAL_KEY}}"
+            }
+          ]
+        }
       },
       "id": "n4-tool-faq",
       "name": "consultar_faq",
@@ -111,7 +121,9 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "GuiaErroBackoff1",
+    "executionTimeout": 300
   },
   "meta": {
     "note": "Depende do workflow 03 (faq-dinamico-sheets.json) estar importado e ativo, já que consome o webhook /faq-consultar dele. Usa Haiku por ser uma tarefa de consulta simples — ver Capítulo 4.2 sobre arquitetura de modelos em camadas."
